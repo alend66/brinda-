@@ -55,7 +55,7 @@ void main(){
   gl_FragColor = vec4(uColor * vBright, a * a * vAlpha * uOpacity);
 }`;
 
-/* ---------------- Portrait materialising from smoke ---------------- */
+/* ---------------- Living-portrait AI depth, breathing & studio rim-light shader ---------------- */
 const portraitVert = /* glsl */ `
 varying vec2 vUv;
 void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
@@ -71,24 +71,53 @@ float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
 float fbm(vec2 p){ float v=0., a=.5; for(int i=0;i<5;i++){ v+=a*noise(p); p=p*2.03+vec2(3.1,1.7); a*=.5;} return v; }
 void main(){
   vec2 uv = vUv;
-  float t = uTime*0.12;
-  float n = fbm(uv*vec2(3.2, 4.5) + vec2(t*0.6, -t));
-  float n2 = fbm(uv*9.0 - vec2(0.0, t*2.0));
-  float d = n*0.62 + n2*0.18 + length((uv - vec2(0.5, 0.68))*vec2(1.0, 0.8))*0.62;
+  float t = uTime * 0.12;
+  float n = fbm(uv * vec2(3.2, 4.5) + vec2(t * 0.6, -t));
+  float n2 = fbm(uv * 9.0 - vec2(0.0, t * 2.0));
+  float d = n * 0.62 + n2 * 0.18 + length((uv - vec2(0.5, 0.72)) * vec2(1.0, 0.8)) * 0.62;
   float thr = uProgress * 1.35 - 0.05;
   float edge = thr - d;
-  vec2 warp = vec2(n - 0.5, n2 - 0.5) * 0.055 * (1.0 - smoothstep(0.0, 0.25, edge));
-  warp.y -= 0.025 * (1.0 - smoothstep(0.0, 0.3, edge));
-  float centerWeight = smoothstep(0.48, 0.12, length(uv - vec2(0.5, 0.58)));
-  float breathe = sin(uTime * 1.65) * 0.003 * smoothstep(0.08, 0.55, uv.y) * smoothstep(0.85, 0.45, uv.y);
-  vec2 liveUv = uv + warp + vec2(uParallax.x * 0.011 * centerWeight, uParallax.y * 0.007 * centerWeight - breathe);
-  vec4 tex = texture2D(uTex, clamp(liveUv, 0.001, 0.999));
+
+  // Smoke-emergence organic warp
+  vec2 warp = vec2(n - 0.5, n2 - 0.5) * 0.06 * (1.0 - smoothstep(0.0, 0.25, edge));
+  warp.y -= 0.03 * (1.0 - smoothstep(0.0, 0.3, edge));
+
+  // AI-style 2.5D anatomical depth parallax (face/head forward, shoulders mid, edges back)
+  float faceDepth = smoothstep(0.36, 0.06, length((uv - vec2(0.45, 0.72)) * vec2(1.15, 0.95)));
+  float torsoDepth = smoothstep(0.55, 0.15, length((uv - vec2(0.50, 0.35)) * vec2(0.95, 1.1))) * 0.55;
+  float depthMap = clamp(faceDepth + torsoDepth * (1.0 - faceDepth * 0.5), 0.0, 1.0);
+
+  // Subtle living-portrait breathing (chest/shoulders rise gently while face stays crisp)
+  float torsoMask = smoothstep(0.06, 0.28, uv.y) * smoothstep(0.60, 0.34, uv.y);
+  float breathe = sin(uTime * 1.55) * 0.005 * torsoMask;
+  // Micro head-nod / life cadence
+  float headLift = sin(uTime * 0.95 + 0.6) * 0.0022 * faceDepth;
+
+  vec2 liveUv = uv + warp + vec2(
+    uParallax.x * 0.016 * depthMap,
+    uParallax.y * 0.011 * depthMap - breathe - headLift
+  );
+  vec2 cUv = clamp(liveUv, 0.002, 0.998);
+  vec4 tex = texture2D(uTex, cUv);
+
   float solid = smoothstep(0.0, 0.16, edge);
   float wisp  = smoothstep(-0.14, 0.0, edge) * (1.0 - solid);
-  vec3 smoke = vec3(0.78, 0.78, 0.82) * (0.55 + n2*0.9);
+  vec3 smoke = vec3(0.78, 0.78, 0.82) * (0.55 + n2 * 0.9);
   vec3 col = mix(smoke, tex.rgb, solid);
-  float sweep = smoothstep(0.28, 0.0, abs((uv.x + uv.y * 0.35) - (0.35 + 0.35 * sin(uTime * 0.55))));
-  col += vec3(0.06, 0.065, 0.08) * sweep * solid;
+
+  // Real-time analytical studio silhouette rim-light (razor-fine hair & shoulder studio kiss)
+  float aR = texture2D(uTex, clamp(cUv + vec2(0.005, 0.002), 0.001, 0.999)).a;
+  float aL = texture2D(uTex, clamp(cUv - vec2(0.005, -0.002), 0.001, 0.999)).a;
+  float aT = texture2D(uTex, clamp(cUv + vec2(0.0, 0.004), 0.001, 0.999)).a;
+  float rimContour = clamp((tex.a - aR) * 0.75 + (tex.a - aT) * 0.55 + (tex.a - aL) * 0.4, 0.0, 1.0);
+  float rimPulse = 0.75 + 0.25 * sin(uTime * 1.15 - uv.y * 3.0);
+  col += vec3(0.13, 0.16, 0.22) * rimContour * rimPulse * smoothstep(0.14, 0.48, uv.y) * solid;
+
+  // Sweeping studio key/rim light beam across face & blazer
+  float sweepPos = 0.42 + 0.44 * sin(uTime * 0.58);
+  float sweep = smoothstep(0.30, 0.0, abs((uv.x + uv.y * 0.32) - sweepPos));
+  col += vec3(0.095, 0.105, 0.13) * sweep * solid;
+
   float alpha = tex.a * (solid + wisp * 0.75 * n2);
   col += vec3(1.0) * wisp * 0.35;
   alpha *= smoothstep(0.0, 0.08, uv.y);
@@ -222,21 +251,21 @@ export default function Hero() {
     const visH = 2 * 8 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const visW = visH * aspect;
     const mobile = size.width < 760;
-    const imgAspect = 880 / 1039;
+    const imgAspect = 880 / 1264;
     const H = mobile
-      ? Math.min(0.56 * visH, (0.84 * visW) / imgAspect)
-      : Math.min(0.84 * visH, (0.64 * visW) / imgAspect);
+      ? Math.min(0.68 * visH, (0.86 * visW) / imgAspect)
+      : Math.min(1.04 * visH, (0.58 * visW) / imgAspect);
     const W = H * imgAspect;
-    const bottom = mobile ? -visH / 2 + visH * 0.08 : -visH / 2 + visH * 0.02;
+    const bottom = mobile ? -visH / 2 + visH * 0.01 : -visH / 2 - H * 0.08;
     const k = (8 + 2.6) / 8;
-    const mobileWordY = Math.min(visH * 0.27, Math.max(visH * 0.18, bottom + H + visH * 0.06));
+    const mobileWordY = Math.min(visH * 0.28, Math.max(visH * 0.19, bottom + H + visH * 0.03));
     return {
       W,
       H,
       py: bottom + H / 2,
       s0: (mobile ? 0.86 : 0.76) * visW,
       sF: (mobile ? 0.88 : 0.8) * visW * k,
-      yF: (mobile ? mobileWordY : bottom + H * 0.84) * k,
+      yF: (mobile ? mobileWordY : bottom + H * 0.79) * k,
       visW,
       visH,
     };
@@ -313,12 +342,13 @@ export default function Hero() {
     portraitMat.uniforms.uProgress.value = ease(reveal) * (1 - ease(clamp(exit * 2.4)));
     portraitMat.uniforms.uTime.value = time;
     portraitMat.uniforms.uParallax.value.set(
-      store.smouse.x + Math.sin(time * 0.7) * 0.25,
-      store.smouse.y + Math.cos(time * 0.5) * 0.2
+      store.smouse.x + Math.sin(time * 0.72) * 0.34,
+      store.smouse.y + Math.cos(time * 0.52) * 0.26
     );
-    portrait.current.position.y = lay.py + Math.sin(time * 0.6) * 0.02;
-    portrait.current.rotation.y = store.smouse.x * 0.045 + Math.sin(time * 0.5) * 0.015;
-    halo.current.material.opacity = 0.16 * ease(reveal) * (1 - clamp(exit * 2.4));
+    portrait.current.position.y = lay.py + Math.sin(time * 0.65) * 0.025;
+    portrait.current.rotation.y = store.smouse.x * 0.055 + Math.sin(time * 0.52) * 0.024;
+    portrait.current.rotation.x = -store.smouse.y * 0.022 + Math.cos(time * 0.45) * 0.01;
+    halo.current.material.opacity = (0.18 + 0.04 * Math.sin(time * 1.1)) * ease(reveal) * (1 - clamp(exit * 2.4));
 
     const burst = Math.sin(clamp(exit * 2.0) * Math.PI) * (1 - clamp(exit * 1.6 - 0.6));
     const amount = smokeIn * 0.95 - smokeOut * 0.8 + burst * 0.9;
@@ -338,8 +368,8 @@ export default function Hero() {
           <points geometry={data.geo} material={pointsMat} frustumCulled={false} />
         )}
       </group>
-      <mesh ref={halo} position={[0, lay.py + lay.H * 0.1, -0.4]} renderOrder={3}>
-        <planeGeometry args={[lay.W * 1.6, lay.H * 1.1]} />
+      <mesh ref={halo} position={[0, lay.py + lay.H * 0.14, -0.4]} renderOrder={3}>
+        <planeGeometry args={[lay.W * 1.7, lay.H * 1.1]} />
         <meshBasicMaterial
           map={glowTexture()}
           transparent
@@ -351,11 +381,11 @@ export default function Hero() {
       <mesh ref={portrait} material={portraitMat} renderOrder={5} position={[0, lay.py, 0]}>
         <planeGeometry args={[lay.W, lay.H]} />
       </mesh>
-      <mesh material={veils[1]} position={[0, lay.py - lay.H * 0.2, -0.7]} renderOrder={4}>
-        <planeGeometry args={[lay.visW * 1.3, lay.H * 1.55]} />
+      <mesh material={veils[1]} position={[0, lay.py - lay.H * 0.22, -0.7]} renderOrder={4}>
+        <planeGeometry args={[lay.visW * 1.3, lay.H * 1.45]} />
       </mesh>
-      <mesh material={veils[0]} position={[0, lay.py - lay.H * 0.25, 0.5]} renderOrder={6}>
-        <planeGeometry args={[lay.visW * 1.2, lay.H * 1.5]} />
+      <mesh material={veils[0]} position={[0, lay.py - lay.H * 0.26, 0.5]} renderOrder={6}>
+        <planeGeometry args={[lay.visW * 1.2, lay.H * 1.4]} />
       </mesh>
     </group>
   );

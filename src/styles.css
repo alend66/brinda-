@@ -60,6 +60,10 @@ a {
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
+button {
+  -webkit-appearance: none;
+  appearance: none;
+}
 em {
   font-family: var(--serif);
   font-style: italic;
@@ -1061,14 +1065,15 @@ html.has-cursor * {
       calc(2.2rem + var(--safe-bottom)) max(var(--pad), var(--safe-left));
   }
   .tw-label {
-    width: 22vw;
-    max-width: 86px;
+    width: 23vw;
+    max-width: 92px;
     white-space: normal;
     text-align: center;
     gap: 0.2rem;
   }
   .tw-val {
-    font-size: clamp(1rem, 4.2vw, 1.32rem);
+    font-size: clamp(0.92rem, 3.85vw, 1.24rem);
+    white-space: nowrap;
   }
   .tw-label .mono {
     font-size: 7.5px;
