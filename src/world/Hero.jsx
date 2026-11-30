@@ -1,4 +1,4 @@
-adimport React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useFrame, useThree } from '@react-three/fiber';
 import { useTexture } from '@react-three/drei';
@@ -90,7 +90,6 @@ void main(){
   // Subtle living-portrait breathing (chest/shoulders rise gently while face stays crisp)
   float torsoMask = smoothstep(0.06, 0.28, uv.y) * smoothstep(0.60, 0.34, uv.y);
   float breathe = sin(uTime * 1.55) * 0.005 * torsoMask;
-  // Micro head-nod / life cadence
   float headLift = sin(uTime * 0.95 + 0.6) * 0.0022 * faceDepth;
 
   vec2 liveUv = uv + warp + vec2(
@@ -251,147 +250,142 @@ export default function Hero() {
     const visH = 2 * 8 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const visW = visH * aspect;
     const mobile = size.width < 760;
-    const imgAspect = 880 / 1264;
     const imgAspect = 960 / 1047;
     const H = mobile
-      ? Math.min(0.68 * visH, (0.86 * visW) / imgAspect)
-      : Math.min(1.04 * visH, (0.58 * visW) / imgAspect);
       ? Math.min(0.62 * visH, (0.9 * visW) / imgAspect)
-    : Math.min(0.98 * visH, (0.64 * visW) / imgAspect);
-  const W = H * imgAspect;
-  const bottom = mobile ? -visH / 2 + visH * 0.01 : -visH / 2 - H * 0.08;
-  const bottom = mobile ? -visH / 2 + visH * 0.04 : -visH / 2 - H * 0.04;
-  const k = (8 + 2.6) / 8;
-  const mobileWordY = Math.min(visH * 0.28, Math.max(visH * 0.19, bottom + H + visH * 0.03));
-  return {
-    W,
-    H,
-    py: bottom + H / 2,
-    s0: (mobile ? 0.86 : 0.76) * visW,
-    sF: (mobile ? 0.88 : 0.8) * visW * k,
-    yF: (mobile ? mobileWordY : bottom + H * 0.79) * k,
-    yF: (mobile ? mobileWordY : bottom + H * 0.8) * k,
-    visW,
-    visH,
-  };
-}, [size, camera.fov]);
+      : Math.min(0.98 * visH, (0.64 * visW) / imgAspect);
+    const W = H * imgAspect;
+    const bottom = mobile ? -visH / 2 + visH * 0.04 : -visH / 2 - H * 0.04;
+    const k = (8 + 2.6) / 8;
+    const mobileWordY = Math.min(visH * 0.28, Math.max(visH * 0.19, bottom + H + visH * 0.03));
+    return {
+      W,
+      H,
+      py: bottom + H / 2,
+      s0: (mobile ? 0.86 : 0.76) * visW,
+      sF: (mobile ? 0.88 : 0.8) * visW * k,
+      yF: (mobile ? mobileWordY : bottom + H * 0.8) * k,
+      visW,
+      visH,
+    };
+  }, [size, camera.fov]);
 
-const veils = useMemo(
-  () =>
-    [0.0, 3.7].map(
-      (seed) =>
-        new THREE.ShaderMaterial({
-          transparent: true,
-          depthWrite: false,
-          depthTest: false,
-          uniforms: {
-            uTime: { value: 0 },
-            uAmount: { value: 0 },
-            uLow: { value: 0 },
-            uSeed: { value: seed },
-          },
-          vertexShader: portraitVert,
-          fragmentShader: veilFrag,
-        })
-    ),
-  []
-);
-
-useFrame((state, dt) => {
-  if (!data) return;
-  const tl = store.tl;
-  if (!store.introDone) {
-    store.introT += Math.min(dt, 0.05) * (store.reduced ? 3 : 1);
-    if (store.introT > 6.7) {
-      store.introDone = true;
-      store.onIntroDone?.();
-    }
-  }
-  const t = store.introT;
-  const time = state.clock.elapsedTime;
-  const u = store.off;
-  const s0 = tl.segs[0];
-  const s1 = tl.segs[1];
-  const exit = clamp((u - s0.he) / (s1.hs - s0.he));
-  rootRef.current.visible = exit < 0.999;
-  if (!rootRef.current.visible) return;
-
-  const assemble = easeOut(clamp((t - 0.25) / 1.9));
-  const morph = ease(clamp((t - 2.5) / 1.6));
-  const settle = ease(clamp((t - 3.9) / 1.8));
-  const reveal = clamp((t - 4.1) / 2.4);
-  const smokeIn = ease(clamp((t - 3.3) / 1.2));
-  const smokeOut = ease(clamp((t - 5.4) / 1.4));
-
-  const u_ = pointsMat.uniforms;
-  u_.uAssemble.value = assemble;
-  u_.uMorph.value = morph;
-  u_.uDisperse.value = ease(exit);
-  u_.uTime.value = time;
-  u_.uPR.value = gl.getPixelRatio();
-  u_.uOpacity.value = clamp(t / 0.6);
-
-  const g = textGroup.current;
-  const sc = lerp(lay.s0, lay.sF / wordRatio.v, settle);
-  g.scale.setScalar(sc);
-  g.position.set(0, lerp(0.15, lay.yF, settle), lerp(0, -2.6, settle));
-
-  const depth = 8 - g.position.z;
-  const halfH = depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const mx = store.smouse.x * halfH * (size.width / size.height);
-  const my = -store.smouse.y * halfH;
-  mouseLocal.set((mx - g.position.x) / sc, (my - g.position.y) / sc);
-  if (store.hasPointer) u_.uMouse.value.copy(mouseLocal);
-  else u_.uMouse.value.set(99, 99);
-
-  portraitMat.uniforms.uProgress.value = ease(reveal) * (1 - ease(clamp(exit * 2.4)));
-  portraitMat.uniforms.uTime.value = time;
-  portraitMat.uniforms.uParallax.value.set(
-    store.smouse.x + Math.sin(time * 0.72) * 0.34,
-    store.smouse.y + Math.cos(time * 0.52) * 0.26
+  const veils = useMemo(
+    () =>
+      [0.0, 3.7].map(
+        (seed) =>
+          new THREE.ShaderMaterial({
+            transparent: true,
+            depthWrite: false,
+            depthTest: false,
+            uniforms: {
+              uTime: { value: 0 },
+              uAmount: { value: 0 },
+              uLow: { value: 0 },
+              uSeed: { value: seed },
+            },
+            vertexShader: portraitVert,
+            fragmentShader: veilFrag,
+          })
+      ),
+    []
   );
-  portrait.current.position.y = lay.py + Math.sin(time * 0.65) * 0.025;
-  portrait.current.rotation.y = store.smouse.x * 0.055 + Math.sin(time * 0.52) * 0.024;
-  portrait.current.rotation.x = -store.smouse.y * 0.022 + Math.cos(time * 0.45) * 0.01;
-  halo.current.material.opacity = (0.18 + 0.04 * Math.sin(time * 1.1)) * ease(reveal) * (1 - clamp(exit * 2.4));
 
-  const burst = Math.sin(clamp(exit * 2.0) * Math.PI) * (1 - clamp(exit * 1.6 - 0.6));
-  const amount = smokeIn * 0.95 - smokeOut * 0.8 + burst * 0.9;
-  const low = clamp(smokeOut - burst * 1.4);
-  veils.forEach((m, i) => {
-    m.uniforms.uTime.value = time * (i ? 0.8 : 1);
-    m.uniforms.uAmount.value =
-      Math.max(0, amount) * (i ? 0.7 : 1) * (1 - clamp((exit - 0.7) / 0.3));
-    m.uniforms.uLow.value = low;
+  useFrame((state, dt) => {
+    if (!data) return;
+    const tl = store.tl;
+    if (!store.introDone) {
+      store.introT += Math.min(dt, 0.05) * (store.reduced ? 3 : 1);
+      if (store.introT > 6.7) {
+        store.introDone = true;
+        store.onIntroDone?.();
+      }
+    }
+    const t = store.introT;
+    const time = state.clock.elapsedTime;
+    const u = store.off;
+    const s0 = tl.segs[0];
+    const s1 = tl.segs[1];
+    const exit = clamp((u - s0.he) / (s1.hs - s0.he));
+    rootRef.current.visible = exit < 0.999;
+    if (!rootRef.current.visible) return;
+
+    const assemble = easeOut(clamp((t - 0.25) / 1.9));
+    const morph = ease(clamp((t - 2.5) / 1.6));
+    const settle = ease(clamp((t - 3.9) / 1.8));
+    const reveal = clamp((t - 4.1) / 2.4);
+    const smokeIn = ease(clamp((t - 3.3) / 1.2));
+    const smokeOut = ease(clamp((t - 5.4) / 1.4));
+
+    const u_ = pointsMat.uniforms;
+    u_.uAssemble.value = assemble;
+    u_.uMorph.value = morph;
+    u_.uDisperse.value = ease(exit);
+    u_.uTime.value = time;
+    u_.uPR.value = gl.getPixelRatio();
+    u_.uOpacity.value = clamp(t / 0.6);
+
+    const g = textGroup.current;
+    const sc = lerp(lay.s0, lay.sF / wordRatio.v, settle);
+    g.scale.setScalar(sc);
+    g.position.set(0, lerp(0.15, lay.yF, settle), lerp(0, -2.6, settle));
+
+    const depth = 8 - g.position.z;
+    const halfH = depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const mx = store.smouse.x * halfH * (size.width / size.height);
+    const my = -store.smouse.y * halfH;
+    mouseLocal.set((mx - g.position.x) / sc, (my - g.position.y) / sc);
+    if (store.hasPointer) u_.uMouse.value.copy(mouseLocal);
+    else u_.uMouse.value.set(99, 99);
+
+    portraitMat.uniforms.uProgress.value = ease(reveal) * (1 - ease(clamp(exit * 2.4)));
+    portraitMat.uniforms.uTime.value = time;
+    portraitMat.uniforms.uParallax.value.set(
+      store.smouse.x + Math.sin(time * 0.72) * 0.34,
+      store.smouse.y + Math.cos(time * 0.52) * 0.26
+    );
+    portrait.current.position.y = lay.py + Math.sin(time * 0.65) * 0.025;
+    portrait.current.rotation.y = store.smouse.x * 0.055 + Math.sin(time * 0.52) * 0.024;
+    portrait.current.rotation.x = -store.smouse.y * 0.022 + Math.cos(time * 0.45) * 0.01;
+    halo.current.material.opacity = (0.18 + 0.04 * Math.sin(time * 1.1)) * ease(reveal) * (1 - clamp(exit * 2.4));
+
+    const burst = Math.sin(clamp(exit * 2.0) * Math.PI) * (1 - clamp(exit * 1.6 - 0.6));
+    const amount = smokeIn * 0.95 - smokeOut * 0.8 + burst * 0.9;
+    const low = clamp(smokeOut - burst * 1.4);
+    veils.forEach((m, i) => {
+      m.uniforms.uTime.value = time * (i ? 0.8 : 1);
+      m.uniforms.uAmount.value =
+        Math.max(0, amount) * (i ? 0.7 : 1) * (1 - clamp((exit - 0.7) / 0.3));
+      m.uniforms.uLow.value = low;
+    });
   });
-});
 
-return (
-  <group ref={rootRef}>
-    <group ref={textGroup}>
-      {data && (
-        <points geometry={data.geo} material={pointsMat} frustumCulled={false} />
-      )}
+  return (
+    <group ref={rootRef}>
+      <group ref={textGroup}>
+        {data && (
+          <points geometry={data.geo} material={pointsMat} frustumCulled={false} />
+        )}
+      </group>
+      <mesh ref={halo} position={[0, lay.py + lay.H * 0.14, -0.4]} renderOrder={3}>
+        <planeGeometry args={[lay.W * 1.7, lay.H * 1.1]} />
+        <meshBasicMaterial
+          map={glowTexture()}
+          transparent
+          opacity={0}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+      <mesh ref={portrait} material={portraitMat} renderOrder={5} position={[0, lay.py, 0]}>
+        <planeGeometry args={[lay.W, lay.H]} />
+      </mesh>
+      <mesh material={veils[1]} position={[0, lay.py - lay.H * 0.22, -0.7]} renderOrder={4}>
+        <planeGeometry args={[lay.visW * 1.3, lay.H * 1.45]} />
+      </mesh>
+      <mesh material={veils[0]} position={[0, lay.py - lay.H * 0.26, 0.5]} renderOrder={6}>
+        <planeGeometry args={[lay.visW * 1.2, lay.H * 1.4]} />
+      </mesh>
     </group>
-    <mesh ref={halo} position={[0, lay.py + lay.H * 0.14, -0.4]} renderOrder={3}>
-      <planeGeometry args={[lay.W * 1.7, lay.H * 1.1]} />
-      <meshBasicMaterial
-        map={glowTexture()}
-        transparent
-        opacity={0}
-        depthWrite={false}
-        blending={THREE.AdditiveBlending}
-      />
-    </mesh>
-    <mesh ref={portrait} material={portraitMat} renderOrder={5} position={[0, lay.py, 0]}>
-      <planeGeometry args={[lay.W, lay.H]} />
-    </mesh>
-    <mesh material={veils[1]} position={[0, lay.py - lay.H * 0.22, -0.7]} renderOrder={4}>
-      <planeGeometry args={[lay.visW * 1.3, lay.H * 1.45]} />
-    </mesh>
-    <mesh material={veils[0]} position={[0, lay.py - lay.H * 0.26, 0.5]} renderOrder={6}>
-      <planeGeometry args={[lay.visW * 1.2, lay.H * 1.4]} />
-    </mesh>
-  </group>
-);
+  );
 }
