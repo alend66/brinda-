@@ -83,18 +83,18 @@ void main(){
   warp.y -= 0.03 * (1.0 - smoothstep(0.0, 0.3, edge));
 
   // AI-style 2.5D anatomical depth parallax (face/head forward, shoulders mid, edges back)
-  float faceDepth = smoothstep(0.36, 0.06, length((uv - vec2(0.45, 0.72)) * vec2(1.15, 0.95)));
-  float torsoDepth = smoothstep(0.55, 0.15, length((uv - vec2(0.50, 0.35)) * vec2(0.95, 1.1))) * 0.55;
+  float faceDepth = smoothstep(0.36, 0.06, length((uv - vec2(0.46, 0.69)) * vec2(1.15, 0.95)));
+  float torsoDepth = smoothstep(0.55, 0.15, length((uv - vec2(0.50, 0.34)) * vec2(0.95, 1.1))) * 0.55;
   float depthMap = clamp(faceDepth + torsoDepth * (1.0 - faceDepth * 0.5), 0.0, 1.0);
 
   // Subtle living-portrait breathing (chest/shoulders rise gently while face stays crisp)
-  float torsoMask = smoothstep(0.06, 0.28, uv.y) * smoothstep(0.60, 0.34, uv.y);
-  float breathe = sin(uTime * 1.55) * 0.005 * torsoMask;
-  float headLift = sin(uTime * 0.95 + 0.6) * 0.0022 * faceDepth;
+  float torsoMask = smoothstep(0.08, 0.28, uv.y) * smoothstep(0.56, 0.32, uv.y);
+  float breathe = sin(uTime * 1.55) * 0.0045 * torsoMask;
+  float headLift = sin(uTime * 0.95 + 0.6) * 0.002 * faceDepth;
 
   vec2 liveUv = uv + warp + vec2(
-    uParallax.x * 0.016 * depthMap,
-    uParallax.y * 0.011 * depthMap - breathe - headLift
+    uParallax.x * 0.015 * depthMap,
+    uParallax.y * 0.010 * depthMap - breathe - headLift
   );
   vec2 cUv = clamp(liveUv, 0.002, 0.998);
   vec4 tex = texture2D(uTex, cUv);
@@ -108,17 +108,17 @@ void main(){
   float aR = texture2D(uTex, clamp(cUv + vec2(0.005, 0.002), 0.001, 0.999)).a;
   float aL = texture2D(uTex, clamp(cUv - vec2(0.005, -0.002), 0.001, 0.999)).a;
   float aT = texture2D(uTex, clamp(cUv + vec2(0.0, 0.004), 0.001, 0.999)).a;
-  float rimContour = clamp((tex.a - aR) * 0.75 + (tex.a - aT) * 0.55 + (tex.a - aL) * 0.4, 0.0, 1.0);
+  float rimContour = clamp((tex.a - aR) * 0.72 + (tex.a - aT) * 0.52 + (tex.a - aL) * 0.38, 0.0, 1.0);
   float rimPulse = 0.75 + 0.25 * sin(uTime * 1.15 - uv.y * 3.0);
-  col += vec3(0.13, 0.16, 0.22) * rimContour * rimPulse * smoothstep(0.14, 0.48, uv.y) * solid;
+  col += vec3(0.10, 0.13, 0.18) * rimContour * rimPulse * smoothstep(0.18, 0.50, uv.y) * solid;
 
-  // Sweeping studio key/rim light beam across face & blazer
+  // Sweeping studio key/rim light beam across face & blazer (balanced to preserve natural skin tone)
   float sweepPos = 0.42 + 0.44 * sin(uTime * 0.58);
   float sweep = smoothstep(0.30, 0.0, abs((uv.x + uv.y * 0.32) - sweepPos));
-  col += vec3(0.095, 0.105, 0.13) * sweep * solid;
+  col += vec3(0.055, 0.062, 0.078) * sweep * solid;
 
   float alpha = tex.a * (solid + wisp * 0.75 * n2);
-  col += vec3(1.0) * wisp * 0.35;
+  col += vec3(1.0) * wisp * 0.32;
   alpha *= smoothstep(0.0, 0.08, uv.y);
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col, alpha);
@@ -250,21 +250,26 @@ export default function Hero() {
     const visH = 2 * 8 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
     const visW = visH * aspect;
     const mobile = size.width < 760;
-    const imgAspect = 960 / 1047;
+    const imgAspect = 1104 / 1101;
     const H = mobile
-      ? Math.min(0.62 * visH, (0.9 * visW) / imgAspect)
-      : Math.min(0.98 * visH, (0.64 * visW) / imgAspect);
+      ? Math.min(0.66 * visH, (1.12 * visW) / imgAspect)
+      : Math.min(0.9 * visH, (0.64 * visW) / imgAspect);
     const W = H * imgAspect;
-    const bottom = mobile ? -visH / 2 + visH * 0.04 : -visH / 2 - H * 0.04;
+    const tallPhone = mobile && aspect < 0.52;
+    const bottom = mobile
+      ? -visH / 2 + visH * (tallPhone ? 0.14 : 0.065)
+      : -visH / 2 - H * 0.04;
     const k = (8 + 2.6) / 8;
-    const mobileWordY = Math.min(visH * 0.28, Math.max(visH * 0.19, bottom + H + visH * 0.03));
+    // Head crown sits at ~91.8% of the padded studio cutout height
+    const headTopY = bottom + H * 0.918;
+    const mobileWordY = Math.min(visH * 0.27, Math.max(visH * 0.17, headTopY + visH * 0.105));
     return {
       W,
       H,
       py: bottom + H / 2,
       s0: (mobile ? 0.86 : 0.76) * visW,
-      sF: (mobile ? 0.88 : 0.8) * visW * k,
-      yF: (mobile ? mobileWordY : bottom + H * 0.8) * k,
+      sF: (mobile ? 0.88 : 0.82) * visW * k,
+      yF: (mobile ? mobileWordY : bottom + H * 0.87) * k,
       visW,
       visH,
     };
